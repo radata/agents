@@ -641,6 +641,25 @@ class TestCodexAdapter:
         assert "## ##" not in overflow, f"double-prepend bug: {overflow[:80]!r}"
         assert "## ##" not in head, f"double-prepend bug in head: {head[-80:]!r}"
 
+    def test_split_keeps_sections_in_order(self):
+        """SKILL.md keeps the opening sections and the overflow file continues from
+        there. A small section after one that overflowed must follow it, not jump ahead."""
+        body = (
+            "# Release\n\nIntro.\n\n"
+            "## Phase 1: Build\n\nbuild it\n\n"
+            "## Phase 2: Test\n\n" + ("t" * 7500) + "\n\n"
+            "## Checkpoint\n\napprove phase 2 before shipping\n"
+        )
+        head, overflow = _split_body_if_oversized(body, 7400)
+        assert overflow is not None
+        assert "## Phase 1: Build" in head
+        assert "## Checkpoint" not in head
+
+        def headings(text: str) -> list[str]:
+            return re.findall(r"^## .*$", text, flags=re.MULTILINE)
+
+        assert headings(head) + headings(overflow) == headings(body)
+
     def test_empty_tools_field_yields_read_only_sandbox(self, tmp_path: Path, output_root: Path):
         """An explicit `tools: []` in source should map to read-only sandbox, not workspace-write."""
         from tools.tests.conftest import _make_agent
@@ -873,7 +892,7 @@ class TestOpenCodeAdapter:
         assert fm["name"] == "demo__greeter"
         assert fm["mode"] == "subagent"
         # opus -> full provider/model-id
-        assert fm["model"] == "anthropic/claude-opus-4-8"
+        assert fm["model"] == "anthropic/claude-opus-5-6"
 
     def test_permission_block_denies_unlisted_tools(
         self, synthetic_plugin: PluginSource, output_root: Path
@@ -1555,7 +1574,7 @@ class TestCopilotAdapter:
         fm, body = parse_frontmatter(agent_path.read_text())
         assert fm["name"] == "demo__greeter"
         assert fm["description"] == "Use when delegating greetings."
-        assert fm["model"] == "claude-opus-4.8"
+        assert fm["model"] == "claude-opus-5.6"
         assert fm["tools"] == ["read", "search"]
         assert "color" not in fm
 
@@ -1624,10 +1643,10 @@ class TestCopilotAdapter:
         CopilotAdapter(output_root=output_root).emit_plugin(plugin)
 
         expected = {
-            "sonnet-agent": "claude-sonnet-5",
-            "haiku-agent": "claude-haiku-4.5",
-            "inherit-agent": "claude-sonnet-5",
-            "default-model": "claude-sonnet-5",
+            "sonnet-agent": "claude-sonnet-5.6",
+            "haiku-agent": "claude-haiku-5.5",
+            "inherit-agent": "claude-sonnet-5.6",
+            "default-model": "claude-sonnet-5.6",
         }
         for name, exp_model in expected.items():
             fm, _ = parse_frontmatter(
@@ -1695,7 +1714,7 @@ class TestCopilotAdapter:
         fm, body = parse_frontmatter(content)
         assert fm["name"] == "demo__advisory"
         assert fm["description"] == "Use when advising."
-        assert fm["model"] == "claude-sonnet-5"
+        assert fm["model"] == "claude-sonnet-5.6"
         assert "tools:" in content
 
     def test_no_tools_field(self, tmp_path: Path, output_root: Path):
@@ -1720,7 +1739,7 @@ class TestCopilotAdapter:
         fm, body = parse_frontmatter(content)
         assert fm["name"] == "demo__unrestricted"
         assert fm["description"] == "Use when unrestricted."
-        assert fm["model"] == "claude-opus-4.8"
+        assert fm["model"] == "claude-opus-5.6"
         assert "tools" not in fm
 
 
@@ -2227,10 +2246,10 @@ class TestPiCapabilities:
     def test_pi_model_aliases_resolve_to_anthropic_ids(self):
         from tools.adapters.capabilities import resolve_model
 
-        assert resolve_model("pi", "fable") == ("anthropic/claude-fable-5", None)
-        assert resolve_model("pi", "opus") == ("anthropic/claude-opus-4-8", None)
-        assert resolve_model("pi", "sonnet") == ("anthropic/claude-sonnet-5", None)
-        assert resolve_model("pi", "haiku") == ("anthropic/claude-haiku-4-5", None)
+        assert resolve_model("pi", "fable") == ("anthropic/claude-fable-5-2", None)
+        assert resolve_model("pi", "opus") == ("anthropic/claude-opus-5-6", None)
+        assert resolve_model("pi", "sonnet") == ("anthropic/claude-sonnet-5-6", None)
+        assert resolve_model("pi", "haiku") == ("anthropic/claude-haiku-5-5", None)
         assert resolve_model("pi", "inherit") == ("inherit", None)
         resolved, warning = resolve_model("pi", "gpt-9")
         assert resolved == "inherit"
@@ -2360,7 +2379,7 @@ class TestPiAdapter:
         fm, body = parse_frontmatter(agent_md.read_text())
         assert fm["name"] == "greeter"  # source frontmatter name is kept
         assert fm["description"] == "Use when delegating greetings."
-        assert fm["model"] == "anthropic/claude-opus-4-8"
+        assert fm["model"] == "anthropic/claude-opus-5-6"
         assert fm["tools"] == "read, grep"
         assert "color" not in fm
         assert body.lstrip().startswith("# Greeter agent")
